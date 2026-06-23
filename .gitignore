@@ -1,0 +1,22 @@
+# Python environment
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Environment files
+.env
+.env.*
+
+# Local data folders
+l/
+local_emojis/
+emoji_temp/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.cache
+
+# IDE files
+.vscode/

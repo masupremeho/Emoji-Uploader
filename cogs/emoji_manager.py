@@ -1,19 +1,24 @@
 import discord
 from discord.ext import commands
-import os, re, asyncio, random, shutil, requests, patoolib, json
+import os, re, asyncio, random, shutil, requests, json, zipfile
 from PIL import Image
 
 # --- SECURITY ENGINE ---
-MASTER_ADMIN = 705721612942704650 # Your Discord ID
+MASTER_ADMIN = int(os.getenv("MASTER_ADMIN_ID")) if os.getenv("MASTER_ADMIN_ID") else None
+ADMIN_IDS = [int(item.strip()) for item in os.getenv("ADMIN_IDS", "").split(",") if item.strip().isdigit()]
 
 MAX_DIM = 128
 
 def get_admins():
+    admins = set(ADMIN_IDS)
+    if MASTER_ADMIN:
+        admins.add(MASTER_ADMIN)
     try:
         with open('admins.json', 'r') as f:
-            return json.load(f).get("admins", [MASTER_ADMIN])
-    except FileNotFoundError:
-        return [MASTER_ADMIN]
+            admins.update(json.load(f).get("admins", []))
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return list(admins)
 
 def save_admins(admin_list):
     with open('admins.json', 'w') as f:
@@ -51,7 +56,7 @@ class EmojiManager(commands.Cog):
         if total_files == 0: 
             return await ctx.send("⚠️ No valid images found.")
             
-        await ctx.send(f"📦 **Found {total_files} files.** Starting the engine...")
+        await ctx.send(f"📦 Found {total_files} files. Starting upload...")
         
         uploaded = 0
         for file_path in files:
@@ -80,7 +85,7 @@ class EmojiManager(commands.Cog):
 
             except discord.HTTPException as e:
                 if e.status == 429: 
-                    await ctx.send(f"⚠️ **Locked out!** Discord hit the brakes. We still have **{total_files - uploaded} emojis** left to go. Leave it running, it'll auto-resume when the ban lifts. brah.")
+                    await ctx.send(f"⚠️ Rate limit reached. {total_files - uploaded} uploads remain. Retry after a short wait.")
                     raise e 
                 else:
                     await ctx.send(f"❌ Error `{clean_name}`: {e.text}")
@@ -94,11 +99,11 @@ class EmojiManager(commands.Cog):
         """Grants a user permission to use the bot."""
         admins = get_admins()
         if user.id in admins:
-            return await ctx.send(f"⚠️ **{user.display_name}** is already an admin, brah.")
+            return await ctx.send(f"⚠️ {user.display_name} is already an admin.")
             
         admins.append(user.id)
         save_admins(admins)
-        await ctx.send(f"👑 **{user.display_name}** has been granted Goated Admin privileges!")
+        await ctx.send(f"👑 {user.display_name} is now an admin.")
 
     @commands.command(name="removeadmin")
     @is_master() 
@@ -109,11 +114,11 @@ class EmojiManager(commands.Cog):
             
         admins = get_admins()
         if user.id not in admins:
-            return await ctx.send(f"❓ **{user.display_name}** is not currently an admin.")
+            return await ctx.send(f"❓ {user.display_name} is not currently an admin.")
             
         admins.remove(user.id)
         save_admins(admins)
-        await ctx.send(f"⛔ **{user.display_name}** has been stripped of their permissions.")
+        await ctx.send(f"⛔ {user.display_name} no longer has admin access.")
 
     @commands.command(name="admins")
     async def list_admins(self, ctx):
@@ -122,31 +127,31 @@ class EmojiManager(commands.Cog):
         admin_mentions = [f"<@{admin_id}>" for admin_id in admins]
         await ctx.send(f"🛡️ **Current Authorized Users:**\n" + "\n".join(admin_mentions))
 
-    # --- THE GOATED HELP MENU ---
+    # --- HELP MENU ---
     @commands.command(name="help")
     async def custom_help(self, ctx):
         embed = discord.Embed(
-            title="🐐 Emoji Master Command Center", 
-            description="You can use your prefix (e.g. **`**) OR just **@mention** me to run commands!", 
+            title="Emoji Manager Help",
+            description="Use the configured prefix or mention the bot to run commands.",
             color=discord.Color.brand_green()
         )
         
-        embed.add_field(name="🌐 The All-In-One Online Upload", value="`upload` (Attach a ZIP file)\n`upload [url]` (Paste a ZIP link)\n*Downloads, extracts, uploads, and cleans up.*", inline=False)
+        embed.add_field(name="Upload Commands", value="`upload` (Attach a ZIP file)\n`upload [url]` (Paste a ZIP link)\nDownloads, extracts, and uploads valid images.", inline=False)
         
-        embed.add_field(name="📁 Local Folder Commands", value="`start [folder]` - Uploads pre-existing files.\n`format [folder]` - Resizes to 128x128 PNG.\n`rename [name] [folder]` - Mass renames files.\n*(Note: Leaves `[folder]` blank to use `local_emojis`).*", inline=False)
+        embed.add_field(name="Local Folder Commands", value="`start [folder]` - Uploads files from a folder.\n`format [folder]` - Resizes images to 128x128 PNG.\n`rename [name] [folder]` - Renames files in a folder.", inline=False)
         
-        embed.add_field(name="🥷 The Heist", value="`steal <emoji>` - Snatches an emoji from chat.\n*(Pro tip: Reply to a message containing emojis and type `steal` to grab them all!)*", inline=False)
+        embed.add_field(name="Emoji Capture", value="`steal <emoji>` - Uploads a custom emoji from chat or a replied message.", inline=False)
         
-        embed.add_field(name="⚙️ Admin & Core", value="`addadmin @user` / `removeadmin @user` / `admins`\n`setprefix [prefix]` / `prefix`\n`reload` - Hot-updates the bot code.\n`ping` - Checks connection.", inline=False)
+        embed.add_field(name="Admin Commands", value="`addadmin @user` / `removeadmin @user` / `admins`\n`reload` - Reloads the bot extension.\n`ping` - Checks connection.", inline=False)
         
-        embed.set_footer(text="Built for the ultimate emoji manager. brah.")
+        embed.set_footer(text="Emoji Manager bot commands.")
         await ctx.send(embed=embed)
 
-    # --- THE BULLETPROOF HEIST ---
+    # --- EMOJI CAPTURE ---
     @commands.command(name="steal")
     @is_authorized()
     async def steal_emoji(self, ctx):
-        """Snatches custom emojis straight out of the chat or from a replied message."""
+        """Uploads custom emojis from a message or a replied message."""
         emoji_list = []
 
         custom_emojis = re.findall(r'<(a?):([a-zA-Z0-9_]+):([0-9]+)>', ctx.message.content)
@@ -167,7 +172,7 @@ class EmojiManager(commands.Cog):
         
         unique_emojis = list({e.id: e for e in emoji_list}.values())
         
-        await ctx.send(f"🥷 **Planning the heist for {len(unique_emojis)} emojis...**")
+        await ctx.send(f"Preparing to upload {len(unique_emojis)} emojis.")
         added = 0
         
         for emoji in unique_emojis:
@@ -180,13 +185,13 @@ class EmojiManager(commands.Cog):
                 
                 await ctx.guild.create_custom_emoji(name=emoji.name, image=image_bytes)
                 added += 1
-                await ctx.send(f"✅ **Stolen!** Successfully added `:{emoji.name}:`")
+                await ctx.send(f"✅ Added `:{emoji.name}:`.")
                 
                 await asyncio.sleep(3.0) 
                 
             except discord.HTTPException as e:
                 if e.status == 429:
-                    await ctx.send("⚠️ **Rate limited!** Discord caught us. The heist is paused to protect the bot. brah.")
+                    await ctx.send("⚠️ Rate limited by Discord. The command has paused. Retry after a short wait.")
                     break 
                 else:
                     await ctx.send(f"❌ Failed to steal `{emoji.name}`: {e.text}")
@@ -194,7 +199,7 @@ class EmojiManager(commands.Cog):
                 await ctx.send(f"❌ Something went wrong grabbing the image: {e}")
         
         if added > 0:
-            await ctx.send(f"🏁 **Heist complete.** Snatched {added} emojis for the server. brah.")
+            await ctx.send(f"🏁 Upload complete. Added {added} emojis.")
             
     # --- THE COMMANDS ---
     @commands.command(name="start")
@@ -237,30 +242,40 @@ class EmojiManager(commands.Cog):
     async def upload_all_in_one(self, ctx, url: str = None):
         target_url = url
         if ctx.message.attachments: target_url = ctx.message.attachments[0].url
-        if not target_url: return await ctx.send("❓ Paste a link or upload a zip.")
+        if not target_url:
+            return await ctx.send("❓ Paste a link or upload a zip file.")
+
+        if not target_url.lower().endswith(".zip"):
+            return await ctx.send("⚠️ Only .zip archives are supported for this command.")
 
         work_dir = "emoji_temp"
         extract_dir = os.path.join(work_dir, "extracted")
-        if os.path.exists(work_dir): shutil.rmtree(work_dir)
-        os.makedirs(extract_dir)
+        if os.path.exists(work_dir):
+            shutil.rmtree(work_dir)
+        os.makedirs(extract_dir, exist_ok=True)
 
         try:
-            await ctx.send("📥 **Downloading archive...**")
-            archive_path = os.path.join(work_dir, "pack.archive")
-            with open(archive_path, "wb") as f: f.write(requests.get(target_url).content)
-            await ctx.send("📦 **Extracting...**")
-            patoolib.extract_archive(archive_path, outdir=extract_dir, verbosity=-1)
-            
+            await ctx.send("Downloading archive...")
+            archive_path = os.path.join(work_dir, "pack.zip")
+            with open(archive_path, "wb") as f:
+                f.write(requests.get(target_url).content)
+            await ctx.send("Extracting archive...")
+            with zipfile.ZipFile(archive_path, "r") as archive:
+                archive.extractall(extract_dir)
+
             success = await self.upload_logic(ctx, extract_dir, delete_after=True)
-            await ctx.send(f"🏁 **Complete!** {success} emojis added.")
+            await ctx.send(f"Upload complete. {success} emojis added.")
+        except zipfile.BadZipFile:
+            await ctx.send("❌ The uploaded file is not a valid ZIP archive.")
         except Exception as e:
-            await ctx.send(f"❌ **Error:** {e}")
+            await ctx.send(f"❌ Error: {e}")
         finally:
-            if os.path.exists(work_dir): shutil.rmtree(work_dir)
+            if os.path.exists(work_dir):
+                shutil.rmtree(work_dir)
 
     @commands.command()
     async def ping(self, ctx):
-        await ctx.send("🏓 **Pong!** I am online and Goated.")
+        await ctx.send("Pong! The bot is online.")
 
     @commands.command()
     @is_authorized()
@@ -280,7 +295,7 @@ class EmojiManager(commands.Cog):
                 current = json.load(f).get(str(ctx.guild.id), '`')
         except FileNotFoundError:
             current = '`'
-        await ctx.send(f"🐐 My current prefix here is: **{current}**\nYou can also just @mention me instead! brah.")
+        await ctx.send(f"Current prefix: **{current}**. You can also mention the bot to use commands.")
 
 async def setup(bot):
     await bot.add_cog(EmojiManager(bot))

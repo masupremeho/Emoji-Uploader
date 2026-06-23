@@ -2,20 +2,36 @@ import discord
 from discord.ext import commands
 import json, threading, asyncio, os
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 # --- SECURITY ENGINE ---
-TOKEN = os.getenv('DISCORD_TOKEN')  # Set via environment variable, no hardcoded token in repo
-MASTER_ADMIN = 705721612942704650 # Your Discord User ID
+TOKEN = os.getenv("DISCORD_TOKEN")
+MASTER_ADMIN = int(os.getenv("MASTER_ADMIN_ID")) if os.getenv("MASTER_ADMIN_ID") else None
+ADMIN_IDS = [int(item.strip()) for item in os.getenv("ADMIN_IDS", "").split(",") if item.strip().isdigit()]
+
+if not TOKEN:
+    raise SystemExit("Missing DISCORD_TOKEN. Set DISCORD_TOKEN in your environment before running the bot.")
+
+if not MASTER_ADMIN:
+    raise SystemExit("Missing MASTER_ADMIN_ID. Set MASTER_ADMIN_ID in your environment before running the bot.")
+
 
 def get_admins():
+    admins = set(ADMIN_IDS)
+    admins.add(MASTER_ADMIN)
     try:
-        with open('admins.json', 'r') as f:
-            return json.load(f).get("admins", [MASTER_ADMIN])
-    except FileNotFoundError:
-        return [MASTER_ADMIN]
+        with open("admins.json", "r") as f:
+            admins.update(json.load(f).get("admins", []))
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return list(admins)
 
 def is_authorized():
     async def predicate(ctx):
-        # Checks if they are in the JSON file OR if they are the Master Admin
         return ctx.author.id in get_admins() or ctx.author.id == MASTER_ADMIN
     return commands.check(predicate)
 # -----------------------
@@ -30,7 +46,7 @@ def get_prefix(bot, message):
         except FileNotFoundError:
             pass
             
-    # This magic line allows you to use either the saved prefix OR @BotName!
+    # Allow the bot to respond to either the configured prefix or a mention.
     return commands.when_mentioned_or(saved_prefix)(bot, message)
 
 # 2. Required Intents (To read messages)
@@ -59,9 +75,9 @@ async def reload(ctx):
     """Updates your code without turning the bot off!"""
     try:
         await bot.reload_extension('cogs.emoji_manager')
-        await ctx.send("🔄 **Code Hot-Reloaded successfully!** New features are live. brah.")
+        await ctx.send("Reload complete. The latest changes are now active.")
     except Exception as e:
-        await ctx.send(f"❌ **Failed to reload:** {e}")
+        await ctx.send(f"❌ Reload failed: {e}")
 
 # 6. Startup Routine
 @bot.event
