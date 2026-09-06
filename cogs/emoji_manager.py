@@ -154,7 +154,14 @@ class EmojiManager(commands.Cog):
             
             while not uploaded_success and retries < 3:
                 try:
-                    image_bytes = await emoji.read()
+                    # BRUTE FORCE DOWNLOAD: Directly fetch the URL instead of using emoji.read()
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(str(emoji.url)) as resp:
+                            if resp.status != 200:
+                                raise Exception(f"Discord blocked download (HTTP {resp.status})")
+                            image_bytes = await resp.read()
+
+                    # Upload to your server
                     await ctx.guild.create_custom_emoji(name=clean_name, image=image_bytes)
                     added += 1
                     existing_names.append(clean_name)
@@ -168,13 +175,14 @@ class EmojiManager(commands.Cog):
                         await ctx.send(f"⚠️ Rate limited. Waiting {int(retry_after)}s before resuming...")
                         await asyncio.sleep(retry_after)
                     else:
-                        await ctx.send(f"❌ Failed to steal `:{clean_name}:`: {e.text}")
+                        await ctx.send(f"❌ Failed to upload `:{clean_name}:`: {e.text}")
                         uploaded_success = True
-                except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, Exception) as e:
+                except Exception as e:
                     retries += 1
-                    await asyncio.sleep(5.0)
+                    await asyncio.sleep(3.0)
                     if retries == 3:
-                        await ctx.send(f"❌ Connection error grabbing image `:{clean_name}:`. Skipping.")
+                        # Now it will print the EXACT error telling us why it failed
+                        await ctx.send(f"❌ Connection error grabbing `:{clean_name}:` ({e}). Skipping.")
                         uploaded_success = True
 
         await ctx.send(f"🏁 Finished! Successfully uploaded {added} emoji(s).")
