@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
+*.pyc
 
 # Environment files
 .env
@@ -20,3 +21,6 @@ emoji_temp/
 
 # IDE files
 .vscode/
+
+prefixes.json
+admins.json
