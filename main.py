@@ -31,7 +31,6 @@ def get_prefix(bot, message):
                 saved_prefix = json.load(f).get(str(message.guild.id), '`')
         except FileNotFoundError:
             pass
-            
     return commands.when_mentioned_or(saved_prefix)(bot, message)
 
 intents = discord.Intents.default()
@@ -46,7 +45,7 @@ def terminal_loop(loop):
         try:
             cmd = input().strip().lower()
             if cmd == 'stop':
-                print("🛑 Shutting down...")
+                print("🛑 Shutting down gracefully...")
                 asyncio.run_coroutine_threadsafe(bot.close(), loop)
                 break
             elif cmd == 'status':

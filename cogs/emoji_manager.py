@@ -70,11 +70,14 @@ class EmojiManager(commands.Cog):
                 continue 
 
             uploaded_success = False
-            while not uploaded_success:
+            retries = 0
+            
+            while not uploaded_success and retries < 3:
                 try:
                     with open(file_path, "rb") as img:
                         await guild.create_custom_emoji(name=clean_name, image=img.read())
                         uploaded += 1
+                        existing.append(clean_name) # <--- THE FIX IS HERE
                         remaining = total_files - uploaded
                         await ctx.send(f"✅ `:{clean_name}:` uploaded! ({uploaded}/{total_files} done ➔ **{remaining} left**)")
                         uploaded_success = True
@@ -97,6 +100,11 @@ class EmojiManager(commands.Cog):
                     else:
                         await ctx.send(f"❌ Error uploading `{clean_name}`: {e.text}")
                         uploaded_success = True 
+                except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError):
+                    retries += 1
+                    await asyncio.sleep(5.0)
+                    if retries == 3:
+                        await ctx.send(f"❌ Network dropped while uploading `{clean_name}`. Skipping.")
                         
         return uploaded
 
@@ -104,18 +112,14 @@ class EmojiManager(commands.Cog):
     @commands.command(name="steal")
     @is_authorized()
     async def steal_emoji(self, ctx):
-        """Steals emojis from text, replied messages, or reaction lists."""
         found_emojis = []
 
-        # 1. Parse current message content
         found_emojis.extend(self.parse_emojis_from_text(ctx.message.content))
 
-        # 2. Parse reactions on current message
         for reaction in ctx.message.reactions:
             if isinstance(reaction.emoji, (discord.Emoji, discord.PartialEmoji)):
                 found_emojis.append(reaction.emoji)
 
-        # 3. Parse referenced/replied message content and reactions
         if ctx.message.reference:
             try:
                 msg = await ctx.channel.fetch_message(ctx.message.reference.message_id)
@@ -129,7 +133,6 @@ class EmojiManager(commands.Cog):
         if not found_emojis:
             return await ctx.send("❓ No custom emojis detected. Send or reply to a message containing custom emojis.")
 
-        # Deduplicate emojis by ID while preserving order
         unique_emojis = []
         seen_ids = set()
         for e in found_emojis:
@@ -144,11 +147,12 @@ class EmojiManager(commands.Cog):
         for emoji in unique_emojis:
             clean_name = self.sanitize_name(emoji.name)
             if clean_name in existing_names:
-                await ctx.send(f"⚠️ Skipped `:{clean_name}:` (Already exists in server)")
-                continue
+                continue # Silently skip existing to avoid spamming the chat
 
             uploaded_success = False
-            while not uploaded_success:
+            retries = 0
+            
+            while not uploaded_success and retries < 3:
                 try:
                     image_bytes = await emoji.read()
                     await ctx.guild.create_custom_emoji(name=clean_name, image=image_bytes)
@@ -166,9 +170,12 @@ class EmojiManager(commands.Cog):
                     else:
                         await ctx.send(f"❌ Failed to steal `:{clean_name}:`: {e.text}")
                         uploaded_success = True
-                except Exception as e:
-                    await ctx.send(f"❌ Error grabbing image: {e}")
-                    uploaded_success = True
+                except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, Exception) as e:
+                    retries += 1
+                    await asyncio.sleep(5.0)
+                    if retries == 3:
+                        await ctx.send(f"❌ Connection error grabbing image `:{clean_name}:`. Skipping.")
+                        uploaded_success = True
 
         await ctx.send(f"🏁 Finished! Successfully uploaded {added} emoji(s).")
 
